@@ -424,9 +424,17 @@ class MCPServerTask:
 
     @staticmethod
     async def _cancel_waiters(*tasks: asyncio.Future[Any]) -> None:
-        pending = [t for t in tasks if not t.done()]
-        for t in pending:
-            t.cancel()
+        pending = []
+        for t in tasks:
+            if t.done():
+                continue
+            try:
+                t.cancel()
+            except RuntimeError:
+                # Event loop already closed (benign shutdown race): Task.cancel()
+                # schedules call_soon() on the dead loop and raises instead.
+                continue
+            pending.append(t)
         if pending:
             await asyncio.gather(*pending, return_exceptions=True)
 
