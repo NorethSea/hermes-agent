@@ -14,6 +14,7 @@ import {
   $petProfile,
   $petRoam,
   $petRoamDir,
+  cachePetInfo,
   clearPetUnread,
   hasPetSpriteForMeta,
   mergePetInfoMeta,
@@ -136,7 +137,7 @@ export function FloatingPet() {
             }
 
             if (!meta.enabled) {
-              setPetInfo({ enabled: false })
+              cachePetInfo({ enabled: false })
 
               return
             }
@@ -188,7 +189,7 @@ export function FloatingPet() {
             return
           }
 
-          setPetInfo(next)
+          cachePetInfo(next)
         }
       } catch {
         // cosmetic feature — never surface gateway errors

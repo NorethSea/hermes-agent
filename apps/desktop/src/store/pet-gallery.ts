@@ -4,6 +4,7 @@ import { isMissingRpcMethod } from '@/lib/gateway-rpc'
 import { normalize } from '@/lib/text'
 import {
   $petInfo,
+  cachePetInfo,
   hasPetSpriteForMeta,
   mergePetInfoMeta,
   type PetInfo,
@@ -236,7 +237,7 @@ async function syncInfo(request: GatewayRequest, owner: string = petProfile()): 
     const info = await petRpc<PetInfo>(request, 'pet.info', {}, owner)
 
     if (info && stillShown(owner)) {
-      setPetInfo(info)
+      cachePetInfo(info)
     }
   } catch {
     // The mutation already succeeded; a stale mascot self-heals on its poll.
@@ -417,7 +418,7 @@ export function setPetScale(request: GatewayRequest, scale: number): void {
   // whichever agent's chat is focused 200 ms later.
   const owner = petProfile()
 
-  setPetInfo({ ...$petInfo.get(), scale: next })
+  cachePetInfo({ ...$petInfo.get(), scale: next })
 
   clearTimeout(scalePersist)
   scalePersist = setTimeout(() => {
@@ -425,7 +426,7 @@ export function setPetScale(request: GatewayRequest, scale: number): void {
       .then(result => {
         // Reconcile with the server's clamp (cheap; only matters at the bounds).
         if (typeof result?.scale === 'number' && stillShown(owner) && result.scale !== $petInfo.get().scale) {
-          setPetInfo({ ...$petInfo.get(), scale: result.scale })
+          cachePetInfo({ ...$petInfo.get(), scale: result.scale })
         }
       })
       .catch(() => {

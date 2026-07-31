@@ -1,7 +1,7 @@
 import { atom, computed } from 'nanostores'
 
 import { PRIMARY_SESSION_VIEW } from '@/app/chat/session-view'
-import { persistBoolean, storedBoolean } from '@/lib/storage'
+import { persistBoolean, persistString, storedBoolean, storedString } from '@/lib/storage'
 import { $focusedAgentOwner, $focusedAgentProfile } from '@/store/focused-agent'
 import { $activeGatewayProfile, normalizeProfileKey } from '@/store/profile'
 import { $connection } from '@/store/session'
@@ -88,6 +88,11 @@ export function mergePetInfoMeta(info: PetInfo, meta: PetInfoMeta): PetInfo {
   }
 }
 
+interface CachedPetInfo {
+  profile: string
+  info: PetInfo
+}
+
 export interface PetActivity {
   busy?: boolean
   awaitingInput?: boolean
@@ -138,6 +143,40 @@ export function derivePetState(activity: PetActivity): PetState {
   return 'idle'
 }
 
+// The full spritesheet normally arrives only after the gateway is ready. Keep
+// one profile-scoped snapshot so the mascot can paint during backend startup,
+// then let the first live `pet.info` response reconcile it.
+const PET_INFO_CACHE_KEY = 'hermes.desktop.pet-info-cache.v1'
+
+export function petInfoFromCache(raw: null | string, profile: string): PetInfo {
+  if (!raw) {
+    return { enabled: false }
+  }
+
+  try {
+    const cached = JSON.parse(raw) as Partial<CachedPetInfo>
+    const info = cached.info
+
+    if (
+      cached.profile !== profile ||
+      !info ||
+      typeof info !== 'object' ||
+      typeof info.enabled !== 'boolean' ||
+      (info.enabled && (typeof info.spritesheetBase64 !== 'string' || !info.spritesheetBase64))
+    ) {
+      return { enabled: false }
+    }
+
+    return info
+  } catch {
+    return { enabled: false }
+  }
+}
+
+function loadCachedPetInfo(): PetInfo {
+  return petInfoFromCache(storedString(PET_INFO_CACHE_KEY), petProfile())
+}
+
 export const $petInfo = atom<PetInfo>({ enabled: false })
 export const $petActivity = atom<PetActivity>({})
 
@@ -174,6 +213,10 @@ export const $petProfile = computed(
 export function petProfile(): string {
   return $petProfile.get()
 }
+
+// Hydrate the startup snapshot only once `$petProfile` exists: the profile store
+// is declared below the atom, so loading at module top level would hit its TDZ.
+$petInfo.set(loadCachedPetInfo())
 
 /**
  * Pet-local "you have a new message" flag, surfaced as the overlay's mail icon.
@@ -221,6 +264,12 @@ export const flashPetActivity = (next: Partial<PetActivity>, ms = 1600) => {
 }
 
 export const setPetInfo = (info: PetInfo) => $petInfo.set(info)
+
+/** Apply a gateway-authoritative pet snapshot and retain it for the next boot. */
+export const cachePetInfo = (info: PetInfo) => {
+  setPetInfo(info)
+  persistString(PET_INFO_CACHE_KEY, JSON.stringify({ info, profile: petProfile() } satisfies CachedPetInfo))
+}
 
 /**
  * Resolve the live activity state from the dedicated activity atom, falling back
