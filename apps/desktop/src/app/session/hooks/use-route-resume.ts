@@ -24,9 +24,10 @@ import {
 import { isBrowserHostedDesktop } from '@/lib/platform'
 import { $preservedDraftReconcile, clearPendingDraftPick } from '@/store/draft-url-sync'
 import { currentNewChatIntent, invalidateNewChatIntent, pinNewChatRoute } from '@/store/profile'
-import { type SessionResumeRequest, setResumeExhaustedSessionId } from '@/store/session'
+import { type SessionResumeRequest, markSessionRead, setResumeExhaustedSessionId } from '@/store/session'
 import type { SessionProfileRoute } from '@/store/session-request-router'
 import { markSelectionRestore } from '@/store/session-states'
+import { ackStoredSessionId } from '@/store/session-unread'
 import { relayedWindowOwnerRoute, secondaryWindowOwnerRoute } from '@/store/windows'
 
 import { useResumeReattach } from './use-resume-reattach'
@@ -511,6 +512,14 @@ export function useRouteResume({
     popstateTargetRef.current = null
 
     if (routedSessionId) {
+      // A remembered route can mount with the same selected id it had before
+      // reload, so the selection listener is not guaranteed to run. The
+      // persisted completion marker must nevertheless be retired immediately:
+      // this session is already the one on screen, and leaving the marker alive
+      // makes the global pet boot straight into review/done after a cold start.
+      markSessionRead(routedSessionId)
+      ackStoredSessionId(routedSessionId)
+
       const cachedRuntime = runtimeIdByStoredSessionIdRef.current.get(routedSessionId)
 
       const alreadyActive = isRoutedSessionAlreadyActive(
