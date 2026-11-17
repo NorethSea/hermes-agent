@@ -212,7 +212,7 @@ class TestSkillDiscovery:
         except OSError:
             pytest.skip("Symlinks not supported")
 
-        with patch("tools.skill_manager_tool.SKILLS_DIR", active_skills), \
+        with _skill_dir(active_skills), \
              patch("hermes_constants.get_default_hermes_root", return_value=hermes_root):
             result = _find_skill_in_other_profiles("other-skill")
 
