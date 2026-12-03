@@ -957,8 +957,6 @@ export const zhOverrides = {
         placementDesktop: '桌面',
         roamTitle: '漫游',
         roamDesc: '空闲时让宠物自己四处走动，在 Hermes 窗口内或桌面上都生效。',
-        on: '开启',
-        off: '关闭',
         chooseTitle: '选择宠物',
         chooseDesc: '选择后会自动安装（如需）并设为当前宠物。',
         searchPlaceholder: '搜索宠物…',

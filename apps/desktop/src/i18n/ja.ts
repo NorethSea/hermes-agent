@@ -762,8 +762,6 @@ export const jaOverrides = {
         placementDesktop: 'デスクトップ',
         roamTitle: '散歩',
         roamDesc: 'アイドル中にペットが Hermes ウィンドウ内でもデスクトップ上でも自由に歩き回ります。',
-        on: 'オン',
-        off: 'オフ',
         chooseTitle: 'ペットを選ぶ',
         chooseDesc: '選ぶと（必要に応じて）インストールされ、アクティブになります。',
         searchPlaceholder: 'ペットを検索…',
