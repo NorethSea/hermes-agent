@@ -69,6 +69,7 @@ import {
   useLocalModelsStatus,
   useLocalRuntimeJobs
 } from '@/store/local-runtime-jobs'
+import { $fullModelNames } from '@/store/model-name-display'
 import { $showModelPricing } from '@/store/model-pricing'
 import {
   $visibleModels,
@@ -364,6 +365,7 @@ export function ModelCatalogMenu({
   // and the composer would end up disagreeing about what "my models" means.
   const visibleModels = useStore($visibleModels)
   const customModels = useStore($customModels)
+  const fullModelNames = useStore($fullModelNames)
 
   const modelOptions = useQuery({
     queryKey: modelOptionsQueryKey(profile, sessionId, ownerConnectionId),
@@ -469,9 +471,10 @@ export function ModelCatalogMenu({
         { model: current.model, provider: current.provider },
         shownKeys,
         q ? null : favoriteSet,
-        !(portal && filterState.favoritesOnly)
+        !(portal && filterState.favoritesOnly),
+        fullModelNames
       ),
-    [displayedProviders, search, current.model, current.provider, shownKeys, q, favoriteSet, portal, filterState]
+    [displayedProviders, search, current.model, current.provider, shownKeys, q, favoriteSet, portal, filterState, fullModelNames]
   )
 
   const hideCatalog = slugEntry && !search
@@ -1037,6 +1040,7 @@ function ModelFamilyRow({
   const copyPicker = t.modelPicker
   const closeMenu = useContext(ModelMenuCloseContext)
   const showPricing = useStore($showModelPricing)
+  const fullModelNames = useStore($fullModelNames)
 
   const rowKey = `${provider.slug}:${family.id}`
 
@@ -1048,7 +1052,7 @@ function ModelFamilyRow({
       : null
 
   const isCurrent = activeId !== null
-  const { name, tag } = modelDisplayParts(family.id)
+  const { name, tag } = modelDisplayParts(family.id, { full: fullModelNames })
   const decoration = useModelMenuRowDecoration({ label: name, model: family.id, provider: provider.slug })
   const caps = provider.capabilities?.[family.id]
   const limit = familyLimit(provider, family, isCurrent)
@@ -1390,7 +1394,8 @@ function groupModels(
   /** Favorites to leave out (they paint in their own section); null lists every row. */
   favorites: ReadonlySet<string> | null,
   /** False under Favorites only: a non-favorite current model must not be re-pinned. */
-  includeCurrent = true
+  includeCurrent = true,
+  fullModelNames = false
 ): ProviderGroup[] {
   const q = normalize(search)
   const groups: ProviderGroup[] = []
@@ -1418,7 +1423,7 @@ function groupModels(
       foldIncludes(
         `${familyModelIds(family).join(' ')} ${provider.name} ${provider.slug} ${displayModelName(family.id)}`,
         q
-      )
+      ) || (fullModelNames && foldIncludes(displayModelName(family.id, { full: true }), q))
 
     let shown: Set<string>
 

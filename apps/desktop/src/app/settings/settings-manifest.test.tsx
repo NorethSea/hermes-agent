@@ -44,6 +44,7 @@ const REDESIGN_QUERIES: ReadonlyArray<readonly [query: string, id: string, label
   ['Link previews', SETTING_IDS.appearance.embeds, 'Link previews'],
   ['reading width', SETTING_IDS.appearance.readingWidth, 'Reading width'],
   ['cramped sidebar', SETTING_IDS.appearance.sidebarStyle, 'Sidebar view'],
+  ['Full Model Names', SETTING_IDS.appearance.fullModelNames, 'Full Model Names'],
   ['artwork', SETTING_IDS.appearance.artwork, 'Background artwork']
 ]
 

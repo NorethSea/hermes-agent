@@ -932,6 +932,8 @@ export interface Translations extends NoticeTranslations, BillingTranslations {
       introSplashDesc: string
       modelPricingTitle: string
       modelPricingDesc: string
+      fullModelNamesTitle: string
+      fullModelNamesDesc: string
       reactionsTitle: string
       reactionsDesc: string
       tipsTitle: string

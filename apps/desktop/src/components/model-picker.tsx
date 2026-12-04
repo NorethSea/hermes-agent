@@ -26,7 +26,7 @@ import {
   modelOptionsQueryKey,
   requestModelOptions
 } from '@/lib/model-options'
-import { currentPickerSelection } from '@/lib/model-status-label'
+import { currentPickerSelection, displayModelName } from '@/lib/model-status-label'
 import { accountResetMs, formatReset, modelResetMs } from '@/lib/provider-limit'
 import { foldIncludes, normalize } from '@/lib/text'
 import { formatPercentUsed, formatResetsIn } from '@/lib/usage-percent'
@@ -40,6 +40,7 @@ import {
   useLocalModelsStatus,
   useLocalRuntimeJobs
 } from '@/store/local-runtime-jobs'
+import { $fullModelNames } from '@/store/model-name-display'
 import type { LocalModelLoadProgress, LocalRuntimeJob } from '@/types/hermes'
 
 import type { HermesGateway } from '../hermes'
@@ -115,6 +116,7 @@ export function ModelPickerDialog({
 }: ModelPickerDialogProps): ReactElement {
   const { t } = useI18n()
   const copy = t.modelPicker
+  const fullModelNames = useStore($fullModelNames)
   // Own the search term so we can filter manually. cmdk's built-in
   // shouldFilter reorders items by its fuzzy-match score (≈alphabetical with
   // an empty query), which destroys the backend's curated order. We disable
@@ -192,6 +194,9 @@ export function ModelPickerDialog({
     modelOptions.data
   )
 
+  const activeModel = optionsModel || currentModel
+  const activeModelLabel = activeModel && fullModelNames ? displayModelName(activeModel, { full: true }) : activeModel
+
   const loading = modelOptions.isPending && !modelOptions.data
 
   const [highlight, setHighlight] = useCurrentRowHighlight(open, providers, {
@@ -244,7 +249,7 @@ export function ModelPickerDialog({
         <DialogHeader className="border-b border-border px-4 py-3">
           <DialogTitle>{copy.title}</DialogTitle>
           <DialogDescription className="font-mono text-xs leading-relaxed">
-            {copy.current} {optionsModel || currentModel || copy.unknown}
+            {copy.current} {activeModelLabel || copy.unknown}
             {optionsProvider || currentProvider ? ` · ${optionsProvider || currentProvider}` : ''}
           </DialogDescription>
         </DialogHeader>
@@ -265,10 +270,11 @@ export function ModelPickerDialog({
           <CommandList className="max-h-96">
             {!loading && !error && <CommandEmpty>{copy.noModels}</CommandEmpty>}
             <ModelResults
-              currentModel={optionsModel || currentModel}
+              currentModel={activeModel}
               currentProvider={optionsProvider || currentProvider}
               downloads={downloads}
               error={error}
+              fullModelNames={fullModelNames}
               loading={loading}
               loadingModels={loadingModels}
               offerCustom={slugEntry}
@@ -301,6 +307,7 @@ function ModelResults({
   owner,
   loading,
   error,
+  fullModelNames,
   providers,
   currentModel,
   currentProvider,
@@ -314,6 +321,7 @@ function ModelResults({
   owner: LocalModelsOwner
   loading: boolean
   error: string | null
+  fullModelNames: boolean
   providers: readonly ModelOptionProvider[]
   currentModel: string
   currentProvider: string
@@ -356,7 +364,11 @@ function ModelResults({
       return [...models]
     }
 
-    return fuzzyRank(models, q, modelSearchText).map(r => r.item)
+    const searchText = fullModelNames
+      ? (model: string) => `${modelSearchText(model)} ${displayModelName(model, { full: true })}`
+      : modelSearchText
+
+    return fuzzyRank(models, q, searchText).map(r => r.item)
   }
 
   // Only configured providers (those with curated models) are selectable
@@ -450,7 +462,11 @@ function ModelResults({
               value={`${provider.slug}:${model}`}
             >
               <span className={cn('min-w-0 flex-1 truncate', dimmed && !isCurrent && 'text-muted-foreground')}>
-                <HighlightMatches foldSeparators query={search} text={model} />
+                <HighlightMatches
+                  foldSeparators
+                  query={search}
+                  text={fullModelNames ? displayModelName(model, { full: true }) : model}
+                />
               </span>
               {loadProgress && (
                 <span className="flex shrink-0 items-center gap-1.5" title={copy.loadingIntoMemory}>
