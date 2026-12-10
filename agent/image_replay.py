@@ -155,7 +155,11 @@ def _turn_replay_window(agent: Any) -> int:
 
     cfg = load_config_readonly()
     keep = resolve_replay_recent_images(cfg)
-    if keep > 0 and decide_image_input_mode(provider, model, cfg) != "native":
+    if keep > 0 and decide_image_input_mode(
+        provider, model, cfg,
+        requested_provider=getattr(agent, "requested_provider", "") or "",
+        base_url=getattr(agent, "base_url", "") or "",
+    ) != "native":
         keep = 0
     agent._image_replay_window = (key, keep)
     return keep

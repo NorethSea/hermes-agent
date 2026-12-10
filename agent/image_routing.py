@@ -402,12 +402,48 @@ def _canonical_provider(provider: str) -> str:
     return low
 
 
+def _active_requested_provider(provider: str, model: str, requested_provider: str) -> str:
+    if not requested_provider and _runtime_main("provider").lower() == _clean_str(provider).lower():
+        if _runtime_main("model") == _clean_str(model):
+            return _runtime_main("requested_provider")
+    return requested_provider
+
+
+def _provider_handles_images(
+    provider: str, model: str, requested_provider: str, base_url: str = "",
+) -> bool:
+    """Ask an enabled plugin whether this inference endpoint handles image inputs."""
+    from urllib.parse import urlsplit
+
+    from hermes_cli.plugins import has_hook, invoke_hook
+
+    hook = "resolve_image_input_support"
+    if not has_hook(hook):
+        return False
+    identity = _active_requested_provider(provider, model, requested_provider)
+    if not base_url and _runtime_main("provider").lower() == _clean_str(provider).lower():
+        if _runtime_main("model") == _clean_str(model):
+            base_url = _runtime_main("base_url")
+    try:
+        endpoint = urlsplit(base_url)
+        if endpoint.scheme not in {"https", "http"} or not endpoint.hostname:
+            return False
+        port = endpoint.port
+    except ValueError:
+        return False
+    return any(result is True for result in invoke_hook(
+        hook, provider=provider, requested_provider=identity, model=model,
+        scheme=endpoint.scheme, hostname=endpoint.hostname, port=port,
+    ))
+
+
 def _lookup_supports_vision(
     provider: str,
     model: str,
     cfg: Optional[dict[str, Any]] = None,
     *,
     requested_provider: str = "",
+    base_url: str = "",
 ) -> Optional[bool]:
     """Return True/False if vision capability can be resolved, None if unknown.
 
@@ -423,13 +459,7 @@ def _lookup_supports_vision(
     # original name lives in the context-local main runtime. Borrow it only on an
     # exact provider+model match so background/auxiliary lookups never take
     # another turn's identity.
-    if (
-        not requested_provider
-        and _runtime_main("provider").lower() == _clean_str(provider).lower()
-        and _runtime_main("model") == _clean_str(model)
-    ):
-        requested_provider = _runtime_main("requested_provider")
-
+    requested_provider = _active_requested_provider(provider, model, requested_provider)
     override = _supports_vision_override(cfg, provider, model, requested_provider=requested_provider)
     if override is not None:
         return override
@@ -438,6 +468,8 @@ def _lookup_supports_vision(
         override = _supports_vision_override(cfg, canonical, model, requested_provider=requested_provider)
         if override is not None:
             return override
+    if _provider_handles_images(provider, model, requested_provider, base_url):
+        return True
     if not canonical or not model:
         return None
 
@@ -458,16 +490,23 @@ def decide_image_input_mode(
     cfg: Optional[dict[str, Any]],
     *,
     requested_provider: str = "",
+    base_url: str = "",
 ) -> str:
     """Return ``"native"`` or ``"text"`` for the given turn (``cfg`` None behaves as
     auto; ``requested_provider`` is the identity before runtime canonicalization)."""
     mode_cfg = _coerce_mode(_dict_or_empty(_dict_or_empty(cfg).get("agent")).get("image_input_mode"))
     if mode_cfg != "auto":
         return mode_cfg
-    if _explicit_aux_vision_override(cfg):  # auto: an explicit auxiliary.vision backend wins
+    if _explicit_aux_vision_override(cfg):
+        identity = _active_requested_provider(provider, model, requested_provider)
+        if _supports_vision_override(cfg, provider, model, requested_provider=identity) is not False:
+            if _provider_handles_images(provider, model, identity, base_url):
+                return "native"
         return "text"
     # Keep the three-argument call contract for callers/tests that replace the lookup hook.
     extra = {"requested_provider": requested_provider} if requested_provider else {}
+    if base_url:
+        extra["base_url"] = base_url
     return "native" if _lookup_supports_vision(provider, model, cfg, **extra) is True else "text"
 
 
