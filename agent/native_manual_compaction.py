@@ -14,9 +14,10 @@ from __future__ import annotations
 
 import logging
 import threading
+from types import SimpleNamespace
 from typing import Any, Callable, Optional
 
-from agent.native_compaction import _is_compaction_item, native_compaction_context_management
+from agent.native_compaction import _is_compaction_item, native_compaction_context_management, plugin_native_compaction_mode
 
 logger = logging.getLogger(__name__)
 
@@ -56,7 +57,10 @@ def _resolve_native_manual_route(
 ) -> Optional[tuple[bool, bool, Any, list]]:
     """Return ``(is_codex_backend, is_xai_responses, endpoint, context_management)`` when manual
     ``/compress`` should try native ``compaction_trigger``, else ``None``."""
-    if not force or (focus_topic or "").strip():
+    unary = plugin_native_compaction_mode(
+        provider=getattr(agent, "provider", None), model=getattr(agent, "model", None), base_url=getattr(agent, "base_url", None),
+    ) == "unary"
+    if (not force and not unary) or (focus_topic or "").strip():
         return None
     if getattr(agent, "api_mode", None) != "codex_responses":
         return None
@@ -68,7 +72,7 @@ def _resolve_native_manual_route(
         return None
     client = getattr(agent, "client", None)
     responses_api = getattr(client, "responses", None)
-    if not callable(getattr(responses_api, "create", None)):
+    if not callable(getattr(responses_api, "compact" if unary else "create", None)):
         return None
     from agent.codex_responses_adapter import classify_responses_route
 
@@ -225,8 +229,32 @@ def try_native_manual_compaction(
         watcher = spawn_context_thread(_watch_cancel, name="native-manual-compaction-cancel", daemon=True)
         watcher.start()
         guard.start()
-        stream_kwargs = bypass_sdk_request_transform({**resp_kwargs, "stream": True})
-        event_stream = agent.client.responses.create(**stream_kwargs)
+        unary = plugin_native_compaction_mode(
+            provider=agent.provider, model=agent.model, base_url=agent.base_url,
+        ) == "unary"
+        if unary:
+            # The standalone endpoint accepts a complete Responses input, without the
+            # request-only trigger or generation options. Only its checkpoint is installed
+            # locally. The plaintext transcript remains available for route fallbacks.
+            compact_kwargs = {k: v for k, v in resp_kwargs.items() if k in {"model", "instructions", "timeout", "extra_headers"}}
+            compact_kwargs["input"] = input_items[:-1]
+            # No SDK retries on an optional optimization. Bound the blocking header
+            # wait too, then let the existing compression fence reject late results.
+            compact_kwargs["timeout"] = min(total_timeout or 45.0, 45.0)
+            compact_client = agent.client.with_options(max_retries=0)
+            try:
+                with compact_client.responses.with_streaming_response.compact(**bypass_sdk_request_transform(compact_kwargs)) as raw:
+                    guard.adopt_stream(raw)
+                    compact_result = raw.parse()
+                    guard.check_cancelled()
+                    event_stream = SimpleNamespace(status="completed", output=compact_result.output)
+            finally:
+                # with_options shares the main HTTP client. Only this response is ours
+                # to close, never the shared connection pool.
+                guard.release_stream(None)
+        else:
+            stream_kwargs = bypass_sdk_request_transform({**resp_kwargs, "stream": True})
+            event_stream = agent.client.responses.create(**stream_kwargs)
         guard.adopt_stream(event_stream)
         if guard.cancel_requested():
             guard.close_attempt_stream("late cancelled native manual compaction stream close failed")
@@ -312,7 +340,11 @@ def wrap_compress_with_native_manual(
     check_stale: Optional[Callable[[Any], None]] = None,
 ) -> Callable[..., Any]:
     """Wrap ``compress_fn`` so native ``compaction_trigger`` runs first inside ``_run_summary_dispatch``."""
-    if not force or (focus_topic or "").strip():
+    if (focus_topic or "").strip():
+        return compress_fn
+    if not force and plugin_native_compaction_mode(
+        provider=getattr(agent, "provider", None), model=getattr(agent, "model", None), base_url=getattr(agent, "base_url", None),
+    ) != "unary":
         return compress_fn
 
     def _dispatch(msgs: list[dict[str, Any]], **kw: Any) -> Any:

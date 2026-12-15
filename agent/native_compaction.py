@@ -53,6 +53,17 @@ def apply_live_compaction_settings(agent: Any, compression: dict[str, Any]) -> N
     agent.codex_responses_compact_threshold = threshold
 
 
+def plugin_native_compaction_mode(*, provider: str | None, model: str | None, base_url: str | None) -> str | None:
+    """An enabled endpoint plugin may opt a route into standalone compaction and replay."""
+    from hermes_cli.plugins import has_hook, invoke_hook
+
+    if has_hook("resolve_native_compaction"):
+        results = invoke_hook("resolve_native_compaction", provider=provider or "", model=model or "", base_url=base_url or "")
+        if any(result == "unary" for result in results):
+            return "unary"
+    return None
+
+
 def is_codex_compaction_route(agent: Any) -> bool:
     """Only the official subscription Responses route participates in automatic opt-in."""
     return (
@@ -67,7 +78,9 @@ def native_compaction_enabled(agent: Any) -> bool:
     if getattr(agent, "_native_compaction_rejected", False) is True:
         return False
     mode = getattr(agent, "codex_responses_native_compaction", False)
-    return mode is True or (mode == "auto" and is_codex_compaction_route(agent))
+    return mode is True or (mode == "auto" and (is_codex_compaction_route(agent) or plugin_native_compaction_mode(
+        provider=getattr(agent, "provider", None), model=getattr(agent, "model", None), base_url=getattr(agent, "base_url", None),
+    ) == "unary"))
 
 
 def is_native_compaction_model(
@@ -89,8 +102,9 @@ def resolve_native_compaction_capabilities(
     """Resolve the native-compaction capability for a runtime destination (a resolved ``False``
     is distinct from "unresolved" and must survive model switches unchanged)."""
     direct_default = (provider or "").strip().lower() == "openai" and not base_url
-    return {"native_compaction": is_native_compaction_model(model, provider=provider, base_url=base_url) and (
-        direct_default or is_direct_openai_route(base_url, is_codex_backend=is_codex_backend))}
+    supported = is_native_compaction_model(model, provider=provider, base_url=base_url) and (
+        direct_default or is_direct_openai_route(base_url, is_codex_backend=is_codex_backend))
+    return {"native_compaction": supported or plugin_native_compaction_mode(provider=provider, model=model, base_url=base_url) == "unary"}
 
 
 def is_direct_openai_route(base_url: Optional[str], *, is_codex_backend: bool = False) -> bool:
@@ -168,12 +182,15 @@ def native_compaction_context_management(agent: Any, *, is_codex_backend: bool, 
     if getattr(agent, "compression_checkpoint_required", False) is True:
         _warn_native_compaction_suppressed_by_checkpoint_gate()
         return None
-    if is_xai_responses or (endpoint is not None and not endpoint.native_compaction) or not is_native_compaction_model(
+    plugin_mode = plugin_native_compaction_mode(
+        provider=getattr(agent, "provider", None), model=getattr(agent, "model", None), base_url=getattr(agent, "base_url", None),
+    )
+    if is_xai_responses or (endpoint is not None and not endpoint.native_compaction) or not (plugin_mode == "unary" or is_native_compaction_model(
         getattr(agent, "model", None), provider=getattr(agent, "provider", None),
         base_url=getattr(agent, "base_url", None),
-    ):
+    )):
         return None
-    trusted_proxy = bool(getattr(agent, "capabilities", {}).get("openai_native_compaction", False))
+    trusted_proxy = plugin_mode == "unary" or bool(getattr(agent, "capabilities", {}).get("openai_native_compaction", False))
     if not trusted_proxy and not is_direct_openai_route(getattr(agent, "base_url", None), is_codex_backend=is_codex_backend):
         return None
 

@@ -547,6 +547,31 @@ usable local trigger exists, automatic mode uses 200,000. The provider minimum
 is 1,024 tokens, so an unusually small local trigger at or below that floor
 cannot preserve strict native first ordering.
 
+### Standalone compaction through an endpoint plugin
+
+An enabled endpoint plugin can register `resolve_native_compaction`. The callback
+receives `provider`, `model`, and `base_url`, without conversation text or credentials.
+Returning `"unary"` opts that destination into `POST /responses/compact` and checkpoint
+replay. Returning `None` preserves the built-in eligibility policy. Plugins must verify
+the endpoint and model before opting in. The hook is bounded and callback failures
+leave the built-in policy unchanged.
+
+This mode requires the Responses transport (`api_mode: codex_responses`). At the local
+compression trigger, or on an unfocused `/compress`, Hermes first requests a standalone
+checkpoint. Ordinary generation replays the checkpoint without sending inline
+`context_management`. The local threshold remains unchanged, and
+`codex_responses_compact_threshold` does not schedule standalone requests.
+
+The full plaintext transcript is retained locally. On an HTTP error, timeout, malformed
+response, or missing checkpoint, the same attempt falls back to the configured Hermes
+summarizer. Explicit cancellation and stale attempts never install a late checkpoint.
+Before response headers arrive, cancellation may have to wait for the SDK read
+timeout (at most 45 seconds of inactivity). Once headers arrive, the cancellation
+watcher can interrupt the socket read. The requesting thread closes the response.
+`compression.codex_responses_native: false`, disabled compression, and checkpoint-required
+mode continue to veto native compaction. Focused `/compress <topic>` retains Hermes
+summary semantics.
+
 ### Computed Values (for a 200K context model at defaults)
 
 ```

@@ -842,7 +842,12 @@ class ResponsesApiTransport(ProviderTransport):
             kwargs["tools"] = response_tools
             kwargs["tool_choice"] = "auto"
             kwargs["parallel_tool_calls"] = True
-        if native_compaction_active:
+        from agent.native_compaction import plugin_native_compaction_mode
+        # Standalone compaction still enables checkpoint replay above, but ordinary
+        # requests must not ask this endpoint for inline server-side compaction.
+        if native_compaction_active and plugin_native_compaction_mode(
+            provider=params.get("provider"), model=wire_model, base_url=params.get("base_url"),
+        ) != "unary":
             kwargs["context_management"] = context_management
 
         session_id = params.get("session_id")

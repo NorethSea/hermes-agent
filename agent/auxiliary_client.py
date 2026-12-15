@@ -1061,10 +1061,10 @@ def _scoped_key_env(name: str) -> str:
 
 
 def _attempt_stream_socket(stream: Any) -> Any:
-    """The raw socket under an SDK event stream (``stream.response`` is the ``httpx.Response``;
-    httpcore publishes its connection as the ``network_stream`` extension), or None."""
+    """Find the socket for an SDK event stream or a standalone SDK APIResponse."""
     from agent.agent_runtime_helpers import _socket_from_stream
-    extensions = getattr(getattr(stream, "response", None), "extensions", None)
+    response = getattr(stream, "response", None) or getattr(stream, "http_response", None)
+    extensions = getattr(response, "extensions", None)
     network_stream = extensions.get("network_stream") if isinstance(extensions, dict) else None
     return _socket_from_stream(network_stream) if network_stream is not None else None
 
